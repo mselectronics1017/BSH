@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1220">
+<title>BSH</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #0b1220; color: #e6edf7; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; letter-spacing: 2px; }
+  select { width: 100%; padding: 12px; font-size: 16px; background: #141e33; color: #e6edf7; border: 1px solid #243352; border-radius: 10px; }
+  .card { background: #141e33; border: 1px solid #243352; border-radius: 14px; padding: 16px; margin-top: 14px; }
+  .signal { text-align: center; font-size: 44px; font-weight: 800; padding: 22px 0; }
+  .up { color: #22c55e; } .down { color: #ef4444; } .wait { color: #eab308; }
+  .row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 15px; }
+  .muted { color: #8a9ab8; font-size: 13px; }
+  .warn { color: #ef4444; font-size: 14px; margin-top: 8px; }
+  .ok { color: #22c55e; font-size: 14px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>BSH</h1>
+
+<select id="pair">
+  <option value="EURUSD">EUR / USD</option>
+  <option value="GBPUSD">GBP / USD</option>
+  <option value="USDJPY">USD / JPY</option>
+  <option value="AUDUSD">AUD / USD</option>
+</select>
+
+<div class="card">
+  <div class="muted">Signal for the next candle</div>
+  <div id="signal" class="signal wait">...</div>
+  <div class="row"><span>Trend (EMA 10 vs 30)</span><span id="trend">-</span></div>
+  <div class="row"><span>RSI (14)</span><span id="rsi">-</span></div>
+  <div class="row"><span>Last price</span><span id="price">-</span></div>
+  <div class="muted" id="updated"></div>
+</div>
+
+<div class="card">
+  <div class="muted">Backtest on recent 1 minute candles</div>
+  <div class="row"><span>Signals tested</span><span id="bt_n">-</span></div>
+  <div class="row"><span>Win rate</span><span id="bt_win">-</span></div>
+  <div class="row"><span>Break-even needed (85% payout)</span><span>54.1%</span></div>
+  <div id="bt_msg"></div>
+</div>
+
+<p class="muted">Signals are estimates, not advice. Prices are indicative and can differ from your trading platform. Do not trade money you cannot afford to lose.</p>
+
+<script>
+const API = "https://biquote.io/api";
+const $ = id => document.getElementById(id);
+
+function ema(values, span) {
+  const k = 2 / (span + 1);
+  const out = [values[0]];
+  for (let i = 1; i < values.length; i++) out.push(values[i] * k + out[i - 1] * (1 - k));
+  return out;
+}
+
+function rsi(values, period = 14) {
+  const out = new Array(values.length).fill(50);
+  let gain = 0, loss = 0;
+  for (let i = 1; i < values.length; i++) {
+    const d = values[i] - values[i - 1];
+    const g = Math.max(d, 0), l = Math.max(-d, 0);
+    gain = (gain * (period - 1) + g) / period;
+    loss = (loss * (period - 1) + l) / period;
+    out[i] = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+  }
+  return out;
+}
+
+function signalAt(f, s, r, i) {
+  if (f[i] > s[i] && r[i] > 50 && r[i] < 70) return 1;
+  if (f[i] < s[i] && r[i] < 50 && r[i] > 30) return -1;
+  return 0;
+}
+
+async function loadCandles(symbol) {
+  const res = await fetch(`${API}/${symbol}/ohlc?interval=1m&limit=500`);
+  const data = await res.json();
+  const list = Array.isArray(data) ? data : (data.candles || data.data || []);
+  return list.map(c => Number(c.close ?? c.c ?? c[4])).filter(x => !isNaN(x));
+}
+
+async function run() {
+  const symbol = $("pair").value;
+  try {
+    const closes = await loadCandles(symbol);
+    if (closes.length < 60) throw new Error("Not enough candles. Market may be closed.");
+    const f = ema(closes, 10), s = ema(closes, 30), r = rsi(closes, 14);
+    const last = closes.length - 1;
+    const sig = signalAt(f, s, r, last);
+
+    const el = $("signal");
+    el.className = "signal " + (sig === 1 ? "up" : sig === -1 ? "down" : "wait");
+    el.textContent = sig === 1 ? "UP ▲" : sig === -1 ? "DOWN ▼" : "WAIT";
+    $("trend").textContent = f[last] > s[last] ? "Bullish" : "Bearish";
+    $("rsi").textContent = r[last].toFixed(1);
+    $("price").textContent = closes[last].toFixed(5);
+    $("updated").textContent = "Updated " + new Date().toLocaleTimeString();
+
+    let n = 0, wins = 0;
+    for (let i = 40; i < closes.length - 1; i++) {
+      const sg = signalAt(f, s, r, i);
+      const move = Math.sign(closes[i + 1] - closes[i]);
+      if (sg !== 0 && move !== 0) { n++; if (sg === move) wins++; }
+    }
+    const rate = n ? (wins / n) * 100 : 0;
+    $("bt_n").textContent = n;
+    $("bt_win").textContent = n ? rate.toFixed(1) + "%" : "-";
+    $("bt_msg").innerHTML = !n ? "" : rate >= 54.1
+      ? '<div class="ok">Above break-even on this sample. Still not a guarantee.</div>'
+      : '<div class="warn">Below break-even. Do not trade real money on this signal.</div>';
+  } catch (e) {
+    $("signal").className = "signal wait";
+    $("signal").textContent = "NO DATA";
+    $("updated").textContent = e.message;
+  }
+}
+
+$("pair").addEventListener("change", run);
+run();
+setInterval(run, 15000);
+</script>
+</body>
+</html>
