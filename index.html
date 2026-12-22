@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1220">
+<title>BSH</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #0b1220; color: #e6edf7; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; letter-spacing: 2px; }
+  select { width: 100%; padding: 12px; margin-bottom: 8px; font-size: 16px; background: #141e33; color: #e6edf7; border: 1px solid #243352; border-radius: 10px; }
+  .card { background: #141e33; border: 1px solid #243352; border-radius: 14px; padding: 16px; margin-top: 10px; }
+  .signal { text-align: center; font-size: 44px; font-weight: 800; padding: 18px 0; }
+  .up { color: #22c55e; } .down { color: #ef4444; } .wait { color: #eab308; }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 15px; }
+  .muted { color: #8a9ab8; font-size: 13px; }
+  details { border-top: 1px solid #243352; padding: 8px 0; }
+  summary { font-size: 15px; cursor: pointer; }
+  table { width: 100%; font-size: 14px; text-align: right; border-collapse: collapse; }
+  td, th { padding: 5px 2px; }
+</style>
+</head>
+<body>
+<h1>BSH</h1>
+
+<select id="pair">
+  <option value="EURUSD">EUR / USD</option>
+  <option value="GBPUSD">GBP / USD</option>
+  <option value="USDJPY">USD / JPY</option>
+  <option value="AUDUSD">AUD / USD</option>
+</select>
+<select id="tf">
+  <option value="1">1 minute</option>
+  <option value="5">5 minute</option>
+  <option value="15">15 minute</option>
+</select>
+<select id="need">
+  <option value="2">Signal at 2 points</option>
+  <option value="3">Signal at 3 points</option>
+  <option value="4" selected>Signal at 4 points</option>
+  <option value="5">Signal at 5 points</option>
+  <option value="6">Signal at 6 points</option>
+</select>
+
+<div class="card">
+  <div class="muted">Signal for the next candle</div>
+  <div id="signal" class="signal wait">...</div>
+  <div class="row"><span>Points</span><span id="points">-</span></div>
+  <div class="row"><span>Last closed price</span><span id="price">-</span></div>
+  <div class="muted" id="updated"></div>
+</div>
+
+<div class="card">
+  <div class="muted">Strategies (tap for explanation)</div>
+  <div id="why"></div>
+</div>
+
+<div class="card">
+  <div class="muted">Backtest: win rate by points. Break-even is 54.1% (85% payout).</div>
+  <table id="bt"></table>
+  <div class="muted">Trust a level only if both Older and Newer stay above 54.1% with hundreds of signals.</div>
+</div>
+
+<p class="muted">Signals are estimates, not advice. Prices can differ from your trading platform, and these do not apply to OTC markets. Do not trade money you cannot afford to lose.</p>
+
+<script>
+const API = "https://biquote.io/api";
+const $ = id => document.getElementById(id);
+const INFO = {
+  "EMA trend": "Compares the 10 and 30 candle averages to show the trend.",
+  "RSI": "Shows whether buyers or sellers are stronger, avoiding extremes.",
+  "MACD": "Momentum: the fast line above or below the signal line.",
+  "Bollinger": "Price touched an outer band and closed back inside.",
+  "Support / Resistance": "Price reacted at the lowest or highest level of the last 40 candles.",
+  "Fair value gap": "Price returned to a gap left by a fast three-candle move.",
+  "Order block": "Price returned to the last opposite candle before a big move.",
+  "Liquidity sweep": "Price broke an old high or low, then closed back inside.",
+  "Engulfing": "A large candle fully covers the previous opposite candle."
+};
+
+function ema(v, span) {
+  const k = 2 / (span + 1), out = [v[0]];
+  for (let i = 1; i < v.length; i++) out.push(v[i] * k + out[i - 1] * (1 - k));
+  return out;
+}
+
+function prepare(c) {
+  const close = c.map(x => x.c);
+  const f = ema(close, 10), s = ema(close, 30);
+  const e12 = ema(close, 12), e26 = ema(close, 26);
+  const macd = e12.map((x, i) => x - e26[i]), sig = ema(macd, 9);
+  let gain = 0, loss = 0;
+  const rsi = close.map((x, i) => {
+    if (!i) return 50;
+    const d = x - close[i - 1];
+    gain = (gain * 13 + Math.max(d, 0)) / 14;
+    loss = (loss * 13 + Math.max(-d, 0)) / 14;
+    return loss ? 100 - 100 / (1 + gain / loss) : 100;
+  });
+  return { c, f, s, macd, sig, rsi };
+}
+
+// Uses only candles up to i. Returns name -> [vote, reason]
+function votes(d, i) {
+  const c = d.c, x = c[i], p = c[i - 1];
+  const green = x.c > x.o, red = x.c < x.o;
+  const atr = c.slice(i - 13, i + 1).reduce((a, k) => a + k.h - k.l, 0) / 14;
+  const v = {};
+  const set = (name, up, down, upText, downText) =>
+    v[name] = up && !down ? [1, upText] : down && !up ? [-1, downText] : [0, "No confirmation"];
+
+  set("EMA trend", d.f[i] > d.s[i], d.f[i] < d.s[i], "Average 10 is above 30", "Average 10 is below 30");
+  const r = d.rsi[i];
+  set("RSI", r > 50 && r < 70, r < 50 && r > 30, "RSI " + r.toFixed(0) + ", buyers stronger", "RSI " + r.toFixed(0) + ", sellers stronger");
+  set("MACD", d.macd[i] > d.sig[i], d.macd[i] < d.sig[i], "MACD is above its signal line", "MACD is below its signal line");
+
+  const w = c.slice(i - 19, i + 1).map(k => k.c);
+  const mean = w.reduce((a, b) => a + b) / 20;
+  const sd = Math.sqrt(w.reduce((a, b) => a + (b - mean) ** 2, 0) / 20);
+  set("Bollinger", x.l <= mean - 2 * sd && x.c > mean - 2 * sd, x.h >= mean + 2 * sd && x.c < mean + 2 * sd,
+    "Bounced off the lower band", "Rejected at the upper band");
+
+  const old = c.slice(i - 40, i);
+  const sup = Math.min(...old.map(k => k.l)), res = Math.max(...old.map(k => k.h));
+  set("Support / Resistance", green && Math.abs(x.l - sup) <= atr * 0.5, red && Math.abs(x.h - res) <= atr * 0.5,
+    "Bounced at support", "Rejected at resistance");
+
+  let gapUp = false, gapDown = false, obUp = false, obDown = false;
+  for (let k = i - 20; k < i - 1; k++) {
+    const a = c[k - 2], b = c[k];
+    const later = c.slice(k + 1, i);
+    // zones already closed through are ignored
+    if (b.l > a.h && later.every(q => q.c > a.h) && x.l <= b.l && x.c > a.h && green) gapUp = true;
+    if (b.h < a.l && later.every(q => q.c < a.l) && x.h >= b.h && x.c < a.l && red) gapDown = true;
+    const big = c[k], ob = c[k - 1], rest = c.slice(k + 1, i);
+    const body = big.c - big.o;
+    if (body > atr * 1.5 && ob.c < ob.o && rest.every(q => q.c > ob.l) && x.l <= ob.h && x.c > ob.l && green) obUp = true;
+    if (-body > atr * 1.5 && ob.c > ob.o && rest.every(q => q.c < ob.h) && x.h >= ob.l && x.c < ob.h && red) obDown = true;
+  }
+  set("Fair value gap", gapUp, gapDown, "Bounced from an upward gap", "Rejected from a downward gap");
+  set("Order block", obUp, obDown, "Bounced from a bullish block", "Rejected from a bearish block");
+
+  const recent = c.slice(i - 20, i);
+  const lo = Math.min(...recent.map(k => k.l)), hi = Math.max(...recent.map(k => k.h));
+  set("Liquidity sweep", x.l < lo && x.c > lo, x.h > hi && x.c < hi, "Swept the low and closed back above", "Swept the high and closed back below");
+
+  const size = Math.abs(x.c - x.o) > atr * 0.8;
+  set("Engulfing", size && green && p.c < p.o && x.c >= p.o && x.o <= p.c, size && red && p.c > p.o && x.c <= p.o && x.o >= p.c,
+    "Large green candle covered the red one", "Large red candle covered the green one");
+  return v;
+}
+
+function score(v) {
+  const all = Object.values(v);
+  return { up: all.filter(a => a[0] === 1).length, down: all.filter(a => a[0] === -1).length };
+}
+const decide = (p, need) => p.up >= need && p.up > p.down ? 1 : p.down >= need && p.down > p.up ? -1 : 0;
+
+async function loadCandles(symbol, tf) {
+  const url = n => `${API}/${symbol}/ohlc?interval=${tf}m&limit=${n}`;
+  let res = await fetch(url(1000));
+  if (!res.ok) res = await fetch(url(500));
+  const data = await res.json();
+  const list = Array.isArray(data) ? data : (data.candles || data.data || []);
+  const time = q => {
+    let t = q.time ?? q.timestamp ?? q.t ?? q.openTime ?? q.date ?? (Array.isArray(q) ? q[0] : undefined);
+    if (t === undefined) return NaN;
+    if (!isNaN(t)) return Number(t) < 1e12 ? Number(t) * 1000 : Number(t);
+    return Date.parse(/Z|[+-]\d\d:?\d\d$/.test(t) ? t : t.replace(" ", "T") + "Z");
+  };
+  const out = list.map(q => ({
+    t: time(q),
+    o: Number(q.open ?? q.o ?? q[1]), h: Number(q.high ?? q.h ?? q[2]),
+    l: Number(q.low ?? q.l ?? q[3]), c: Number(q.close ?? q.c ?? q[4])
+  })).filter(k => [k.o, k.h, k.l, k.c].every(Number.isFinite));
+  if (out.every(k => !isNaN(k.t))) {
+    out.sort((a, b) => a.t - b.t);
+    const gaps = out.slice(1).map((k, i) => k.t - out[i].t).sort((a, b) => a - b);
+    if (gaps[gaps.length >> 1] !== tf * 60000) throw new Error("Data source did not return " + tf + " minute candles.");
+    if (out[out.length - 1].t + tf * 60000 > Date.now()) out.pop(); // still forming
+  } else out.pop();
+  return out;
+}
+
+let latest = 0;
+async function run() {
+  const id = ++latest;
+  const symbol = $("pair").value, tf = Number($("tf").value), need = Number($("need").value);
+  try {
+    const c = await loadCandles(symbol, tf);
+    if (id !== latest) return;
+    if (c.length < 100) throw new Error("Not enough candles. Market may be closed.");
+    const d = prepare(c), last = c.length - 1;
+    const v = votes(d, last), p = score(v), sg = decide(p, need);
+
+    $("signal").className = "signal " + (sg === 1 ? "up" : sg === -1 ? "down" : "wait");
+    $("signal").textContent = sg === 1 ? "UP ▲" : sg === -1 ? "DOWN ▼" : "WAIT";
+    $("points").textContent = `Up ${p.up}, Down ${p.down}`;
+    $("price").textContent = c[last].c.toFixed(symbol === "USDJPY" ? 3 : 5);
+    $("updated").textContent = "Updated " + new Date().toLocaleTimeString() +
+      (isNaN(c[last].t) ? "" : ", candle " + new Date(c[last].t).toLocaleString());
+
+    const open = [...$("why").querySelectorAll("details")].map(e => e.open);
+    $("why").innerHTML = Object.entries(v).map(([name, [vote, text]], n) =>
+      `<details ${open[n] ? "open" : ""}><summary><b class="${vote > 0 ? "up" : vote < 0 ? "down" : "muted"}">${vote > 0 ? "▲" : vote < 0 ? "▼" : "–"}</b> ${name}: ${text}</summary><div class="muted">${INFO[name]}</div></details>`).join("");
+
+    const scored = [];
+    for (let i = 60; i < last; i++) scored.push([score(votes(d, i)), Math.sign(c[i + 1].c - c[i].c), i]);
+    const split = 60 + Math.floor((last - 60) * 0.7);
+    const cell = rows => {
+      const wins = rows.filter(r => r[0] === r[1]).length;
+      return rows.length ? (wins / rows.length * 100).toFixed(1) + "% (" + rows.length + ")" : "-";
+    };
+    $("bt").innerHTML = "<tr><th>Points</th><th>Older</th><th>Newer</th></tr>" + [2, 3, 4, 5, 6].map(n => {
+      const rows = scored.map(([p, move, i]) => [decide(p, n), move, i]).filter(r => r[0] && r[1]);
+      return `<tr><td>${n}${n === need ? " ◀" : ""}</td><td>${cell(rows.filter(r => r[2] < split))}</td><td>${cell(rows.filter(r => r[2] >= split))}</td></tr>`;
+    }).join("");
+  } catch (e) {
+    if (id !== latest) return;
+    $("signal").className = "signal wait";
+    $("signal").textContent = "NO DATA";
+    $("updated").textContent = e.message;
+    $("points").textContent = $("price").textContent = "-";
+    $("why").innerHTML = $("bt").innerHTML = "";
+  }
+}
+
+["pair", "tf", "need"].forEach(key => {
+  try { const saved = localStorage.getItem("bsh_" + key); if (saved) $(key).value = saved; } catch (e) {}
+  $(key).addEventListener("change", () => {
+    try { localStorage.setItem("bsh_" + key, $(key).value); } catch (e) {}
+    run();
+  });
+});
+run();
+setInterval(run, 15000);
+</script>
+</body>
+</html>
