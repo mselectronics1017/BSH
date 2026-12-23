@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1220">
+<title>BSH</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #0b1220; color: #e6edf7; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; letter-spacing: 2px; }
+  select { width: 100%; padding: 12px; margin-bottom: 8px; font-size: 16px; background: #141e33; color: #e6edf7; border: 1px solid #243352; border-radius: 10px; }
+  .card { background: #141e33; border: 1px solid #243352; border-radius: 14px; padding: 16px; margin-top: 10px; }
+  .signal { text-align: center; font-size: 44px; font-weight: 800; padding: 18px 0; }
+  .up { color: #22c55e; } .down { color: #ef4444; } .wait { color: #eab308; }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 15px; }
+  .muted { color: #8a9ab8; font-size: 13px; }
+  details { border-top: 1px solid #243352; padding: 8px 0; }
+  summary { font-size: 15px; cursor: pointer; }
+  table { width: 100%; font-size: 14px; text-align: right; border-collapse: collapse; }
+  td, th { padding: 5px 2px; }
+
+  .tabs { display: flex; gap: 8px; margin: 0 0 10px; }
+  .tab { flex: 1; padding: 11px; text-align: center; background: #141e33; border: 1px solid #243352; border-radius: 10px; font-size: 15px; font-weight: 700; color: #8a9ab8; cursor: pointer; }
+  .tab.on { background: #1c2a47; color: #e6edf7; border-color: #3b82f6; }
+  .hide { display: none; }
+  .alert { background: #3b1219; border: 1px solid #ef4444; color: #fecaca; border-radius: 12px; padding: 12px; margin-top: 10px; font-size: 15px; font-weight: 700; }
+  .warn { background: #3a2f0b; border: 1px solid #eab308; color: #fde68a; border-radius: 12px; padding: 12px; margin-top: 10px; font-size: 15px; font-weight: 700; }
+  button { background: #1c2a47; color: #e6edf7; border: 1px solid #243352; border-radius: 10px; padding: 12px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  button.win { background: #14532d; border-color: #22c55e; }
+  button.loss { background: #5b1620; border-color: #ef4444; }
+  .btns { display: flex; gap: 8px; margin-top: 8px; }
+  .btns button { flex: 1; }
+  input[type=number] { width: 100%; padding: 12px; font-size: 16px; background: #141e33; color: #e6edf7; border: 1px solid #243352; border-radius: 10px; }
+  .chk { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 15px; }
+  .chk input { width: 20px; height: 20px; }
+  td.l, th.l { text-align: left; }
+  #nightNote:empty { display: none; }
+
+  /* ===== Compact mode: split screen / small window ===== */
+  @media (max-height: 520px), (max-width: 330px) {
+    body { padding: 6px; }
+    h1 { display: none; }
+    select#pair, select#tf, select#need { display: none; }
+    .tabs { margin-bottom: 6px; }
+    .tab { padding: 6px; font-size: 13px; }
+    .card { padding: 8px; margin-top: 6px; border-radius: 10px; }
+    .signal { font-size: 28px; padding: 6px 0; }
+    .row { padding: 2px 0; font-size: 13px; }
+    table { font-size: 13px; }
+    td, th { padding: 3px 2px; }
+    .muted { font-size: 11px; }
+    #why, #whyBox, #bt, #disc, p.muted { display: none !important; }
+    .alert, .warn { padding: 6px; font-size: 12px; margin-top: 6px; }
+    #updated { display: none; }
+    #viewSig .card:nth-of-type(n+3) { display: none; }
+  }
+</style>
+</head>
+<body>
+<h1>BSH</h1>
+<div class="tabs">
+  <div class="tab on" id="tabSig">Signals</div>
+  <div class="tab" id="tabLog">Record</div>
+</div>
+<div id="alerts"></div>
+<div id="viewSig">
+
+<select id="pair">
+  <option value="EURUSD">EUR / USD</option>
+  <option value="GBPUSD">GBP / USD</option>
+  <option value="USDJPY">USD / JPY</option>
+  <option value="AUDUSD">AUD / USD</option>
+  <option value="USDCAD">USD / CAD</option>
+  <option value="USDCHF">USD / CHF</option>
+  <option value="EURGBP">EUR / GBP</option>
+  <option value="EURJPY">EUR / JPY</option>
+</select>
+<select id="tf">
+  <option value="1">1 minute</option>
+  <option value="5">5 minute</option>
+  <option value="15">15 minute</option>
+</select>
+<select id="need">
+  <option value="2">Signal at 2 points</option>
+  <option value="3">Signal at 3 points</option>
+  <option value="4" selected>Signal at 4 points</option>
+  <option value="5">Signal at 5 points</option>
+  <option value="6">Signal at 6 points</option>
+</select>
+
+<div class="card">
+  <div class="muted">All pairs, next candle <span id="sess"></span></div>
+  <table id="sum"></table>
+</div>
+
+<div class="card">
+  <div class="muted">Signal for the next candle</div>
+  <div id="signal" class="signal wait">...</div>
+  <div class="row"><span>Points</span><span id="points">-</span></div>
+  <div class="row"><span>Last closed price</span><span id="price">-</span></div>
+  <div class="muted" id="updated"></div>
+  <div class="muted" id="count"></div>
+</div>
+
+<div class="card">
+  <details id="whyBox">
+    <summary class="muted">Why this signal? (tap to open)</summary>
+    <div id="why" style="margin-top:6px"></div>
+  </details>
+</div>
+
+<div class="card">
+  <details>
+    <summary class="muted">Backtest: win rate by points (tap to open)</summary>
+    <div class="muted" style="margin-top:8px">Break-even is 54.1% (85% payout).</div>
+    <table id="bt"></table>
+    <div class="muted">Trust a level only if both Older and Newer stay above 54.1% with hundreds of signals. This data source gives only about 300 candles or fewer, so this is a small sample.</div>
+  </details>
+</div>
+</div>
+
+
+<div id="viewLog" class="hide">
+  <div class="card">
+    <div class="muted">My real trades: tap after each trade</div>
+    <select id="myPair" style="margin-top:8px"></select>
+    <div class="btns">
+      <button class="win" id="btnWin">WIN</button>
+      <button class="loss" id="btnLoss">LOSS</button>
+    </div>
+    <div class="muted" id="myStat" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <div class="muted">App signals: recorded automatically while the app is open</div>
+    <div class="row"><span>Overall</span><span id="autoAll">-</span></div>
+    <div class="row"><span>Afternoon 14:00-16:00</span><span id="autoAft">-</span></div>
+    <div class="row"><span>Night after 21:30</span><span id="autoNight">-</span></div>
+    <div class="row"><span>Other hours</span><span id="autoOther">-</span></div>
+    <div class="warn" id="nightNote" style="margin:6px 0"></div>
+    <div class="muted">Times are UAE time. WAIT is not counted. Trust a number only after about 100 signals.</div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Settings</div>
+    <div class="chk"><input type="checkbox" id="optSound"><label for="optSound">Beep when a strong signal appears (high double = UP, low long = DOWN)</label></div>
+    <div class="chk"><input type="checkbox" id="optAwake"><label for="optAwake">Keep screen awake</label></div>
+    <div class="muted" style="margin-top:8px">Balance (to compute the 2% rule)</div>
+    <input type="number" id="balance" placeholder="Balance, e.g. 100">
+    <div class="muted" id="stake" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Last entries</div>
+    <table id="logTable"></table>
+    <div class="btns">
+      <button id="btnCopy">Copy record</button>
+      <button id="btnClear">Clear</button>
+    </div>
+    <div class="muted" id="copyMsg"></div>
+  </div>
+</div>
+
+<p class="muted">Signals are estimates, not advice. Prices can differ from your trading platform, and these do not apply to OTC markets. Do not trade money you cannot afford to lose.</p>
+
+<script>
+const API = "https://biquote.io/api";
+const $ = id => document.getElementById(id);
+const INFO = {
+  "EMA trend": "Compares the 10 and 30 candle averages to show the trend.",
+  "RSI": "Shows whether buyers or sellers are stronger, avoiding extremes.",
+  "MACD": "Momentum: the fast line above or below the signal line.",
+  "Bollinger": "Price touched an outer band and closed back inside.",
+  "Support / Resistance": "Price reacted at the lowest or highest level of the last 40 candles.",
+  "Fair value gap": "Price returned to a gap left by a fast three-candle move.",
+  "Order block": "Price returned to the last opposite candle before a big move.",
+  "Liquidity sweep": "Price broke an old high or low, then closed back inside.",
+  "Engulfing": "A large candle fully covers the previous opposite candle."
+};
+
+function ema(v, span) {
+  const k = 2 / (span + 1), out = [v[0]];
+  for (let i = 1; i < v.length; i++) out.push(v[i] * k + out[i - 1] * (1 - k));
+  return out;
+}
+
+function prepare(c) {
+  const close = c.map(x => x.c);
+  const f = ema(close, 10), s = ema(close, 30);
+  const e12 = ema(close, 12), e26 = ema(close, 26);
+  const macd = e12.map((x, i) => x - e26[i]), sig = ema(macd, 9);
+  let gain = 0, loss = 0;
+  const rsi = close.map((x, i) => {
+    if (!i) return 50;
+    const d = x - close[i - 1];
+    gain = (gain * 13 + Math.max(d, 0)) / 14;
+    loss = (loss * 13 + Math.max(-d, 0)) / 14;
+    return loss ? 100 - 100 / (1 + gain / loss) : 100;
+  });
+  return { c, f, s, macd, sig, rsi };
+}
+
+// Uses only candles up to i. Returns name -> [vote, reason]
+function votes(d, i) {
+  const c = d.c, x = c[i], p = c[i - 1];
+  const green = x.c > x.o, red = x.c < x.o;
+  const atr = c.slice(i - 13, i + 1).reduce((a, k) => a + k.h - k.l, 0) / 14;
+  const v = {};
+  const set = (name, up, down, upText, downText) =>
+    v[name] = up && !down ? [1, upText] : down && !up ? [-1, downText] : [0, "No confirmation"];
+
+  set("EMA trend", d.f[i] > d.s[i], d.f[i] < d.s[i], "Average 10 is above 30", "Average 10 is below 30");
+  const r = d.rsi[i];
+  set("RSI", r > 50 && r < 70, r < 50 && r > 30, "RSI " + r.toFixed(0) + ", buyers stronger", "RSI " + r.toFixed(0) + ", sellers stronger");
+  set("MACD", d.macd[i] > d.sig[i], d.macd[i] < d.sig[i], "MACD is above its signal line", "MACD is below its signal line");
+
+  const w = c.slice(i - 19, i + 1).map(k => k.c);
+  const mean = w.reduce((a, b) => a + b) / 20;
+  const sd = Math.sqrt(w.reduce((a, b) => a + (b - mean) ** 2, 0) / 20);
+  set("Bollinger", x.l <= mean - 2 * sd && x.c > mean - 2 * sd, x.h >= mean + 2 * sd && x.c < mean + 2 * sd,
+    "Bounced off the lower band", "Rejected at the upper band");
+
+  const old = c.slice(i - 40, i);
+  const sup = Math.min(...old.map(k => k.l)), res = Math.max(...old.map(k => k.h));
+  set("Support / Resistance", green && Math.abs(x.l - sup) <= atr * 0.5, red && Math.abs(x.h - res) <= atr * 0.5,
+    "Bounced at support", "Rejected at resistance");
+
+  let gapUp = false, gapDown = false, obUp = false, obDown = false;
+  for (let k = i - 20; k < i - 1; k++) {
+    const a = c[k - 2], b = c[k];
+    const later = c.slice(k + 1, i);
+    // zones already closed through are ignored
+    if (b.l > a.h && later.every(q => q.c > a.h) && x.l <= b.l && x.c > a.h && green) gapUp = true;
+    if (b.h < a.l && later.every(q => q.c < a.l) && x.h >= b.h && x.c < a.l && red) gapDown = true;
+    const big = c[k], ob = c[k - 1], rest = c.slice(k + 1, i);
+    const body = big.c - big.o;
+    if (body > atr * 1.5 && ob.c < ob.o && rest.every(q => q.c > ob.l) && x.l <= ob.h && x.c > ob.l && green) obUp = true;
+    if (-body > atr * 1.5 && ob.c > ob.o && rest.every(q => q.c < ob.h) && x.h >= ob.l && x.c < ob.h && red) obDown = true;
+  }
+  set("Fair value gap", gapUp, gapDown, "Bounced from an upward gap", "Rejected from a downward gap");
+  set("Order block", obUp, obDown, "Bounced from a bullish block", "Rejected from a bearish block");
+
+  const recent = c.slice(i - 20, i);
+  const lo = Math.min(...recent.map(k => k.l)), hi = Math.max(...recent.map(k => k.h));
+  set("Liquidity sweep", x.l < lo && x.c > lo, x.h > hi && x.c < hi, "Swept the low and closed back above", "Swept the high and closed back below");
+
+  const size = Math.abs(x.c - x.o) > atr * 0.8;
+  set("Engulfing", size && green && p.c < p.o && x.c >= p.o && x.o <= p.c, size && red && p.c > p.o && x.c <= p.o && x.o >= p.c,
+    "Large green candle covered the red one", "Large red candle covered the green one");
+  return v;
+}
+
+function score(v) {
+  const all = Object.values(v);
+  return { up: all.filter(a => a[0] === 1).length, down: all.filter(a => a[0] === -1).length };
+}
+const decide = (p, need) => p.up >= need && p.up > p.down ? 1 : p.down >= need && p.down > p.up ? -1 : 0;
+
+async function loadCandles(symbol, tf) {
+  const url = n => `${API}/${symbol}/ohlc?interval=${tf}m&limit=${n}`;
+  let res = await fetch(url(1000));
+  if (!res.ok) res = await fetch(url(500));
+  const data = await res.json();
+  const list = Array.isArray(data) ? data : (data.bars || []);
+  if (!list.length) throw new Error(data.message || "No candles received. Try again shortly.");
+  const time = q => {
+    let t = q.time ?? q.timestamp ?? q.t ?? q.openTime ?? q.date ?? (Array.isArray(q) ? q[0] : undefined);
+    if (t === undefined) return NaN;
+    if (!isNaN(t)) return Number(t) < 1e12 ? Number(t) * 1000 : Number(t);
+    return Date.parse(/Z|[+-]\d\d:?\d\d$/.test(t) ? t : t.replace(" ", "T") + "Z");
+  };
+  const out = list.filter(q => !q.isOpen).map(q => ({
+    t: time(q),
+    o: Number(q.open ?? q.o ?? q[1]), h: Number(q.high ?? q.h ?? q[2]),
+    l: Number(q.low ?? q.l ?? q[3]), c: Number(q.close ?? q.c ?? q[4])
+  })).filter(k => [k.o, k.h, k.l, k.c].every(Number.isFinite));
+  if (out.every(k => !isNaN(k.t))) {
+    out.sort((a, b) => a.t - b.t);
+    const gaps = out.slice(1).map((k, i) => k.t - out[i].t).sort((a, b) => a - b);
+    if (gaps[gaps.length >> 1] !== tf * 60000) throw new Error("Data source did not return " + tf + " minute candles.");
+    if (out[out.length - 1].t + tf * 60000 > Date.now()) out.pop(); // still forming
+  } else out.pop();
+  return out;
+}
+
+const PAIRS = ["EURUSD","GBPUSD","USDJPY","AUDUSD","USDCAD","USDCHF","EURGBP","EURJPY"];
+const LABEL = p => p.slice(0,3) + " / " + p.slice(3);
+function winRate(d, c, need) {
+  let n = 0, w = 0;
+  for (let i = 60; i < c.length - 1; i++) {
+    const sg = decide(score(votes(d, i)), need), mv = Math.sign(c[i + 1].c - c[i + 1].o);
+    if (sg && mv) { n++; if (sg === mv) w++; }
+  }
+  return { n, rate: n ? w / n * 100 : null };
+}
+function sessionText() {
+  const h = new Date().getUTCHours() + new Date().getUTCMinutes() / 60; // UTC
+  const london = h >= 7 && h < 16, ny = h >= 12 && h < 21;
+  return london && ny ? "(London + New York open)" : london ? "(London open)" : ny ? "(New York open)" : "(Quiet hours)";
+}
+let sumRun = 0;
+async function runSummary() {
+  const id = ++sumRun, tf = Number($("tf").value), need = Number($("need").value);
+  $("sess").textContent = sessionText();
+  const rows = await Promise.all(PAIRS.map(async sym => {
+    try {
+      const c = await loadCandles(sym, tf);
+      if (c.length < 100) throw new Error("few");
+      const d = prepare(c), p = score(votes(d, c.length - 1)), sg = decide(p, need), wr = winRate(d, c, need);
+      if (typeof settle === "function") { settle(sym, tf, c); recordSignal(sym, tf, sg, c[c.length - 1].t); }
+      return { sym, sg, p, wr };
+    } catch (e) { return { sym, err: true }; }
+  }));
+  if (id !== sumRun) return;
+  if (typeof announce === "function") announce(rows, tf * 60000);
+  if (typeof renderAlerts === "function") renderAlerts();
+  $("sum").innerHTML = "<tr><th style='text-align:left'>Pair</th><th>Signal</th><th>Points</th><th>Win rate</th></tr>" +
+    rows.map(r => {
+      const sel = r.sym === $("pair").value ? " style='cursor:pointer;background:#1c2a47'" : " style='cursor:pointer'";
+      if (r.err) return `<tr data-sym='${r.sym}'${sel}><td style='text-align:left'>${LABEL(r.sym)}</td><td class='muted'>NO DATA</td><td>-</td><td>-</td></tr>`;
+      const cls = r.sg === 1 ? "up" : r.sg === -1 ? "down" : "wait";
+      const txt = r.sg === 1 ? "UP ▲" : r.sg === -1 ? "DOWN ▼" : "WAIT";
+      const wr = r.wr.rate === null ? "-" : r.wr.rate.toFixed(0) + "% (" + r.wr.n + ")";
+      const good = r.wr.rate !== null && r.wr.rate >= 54.1 && r.wr.n >= 30;
+      return `<tr data-sym='${r.sym}'${sel}><td style='text-align:left'>${LABEL(r.sym)}</td><td class='${cls}'><b>${txt}</b></td><td>${r.p.up}/${r.p.down}</td><td class='${good ? "up" : "muted"}'>${wr}</td></tr>`;
+    }).join("");
+}
+
+document.addEventListener("click", e => {
+  const row = e.target.closest("#sum tr[data-sym]");
+  if (!row) return;
+  $("pair").value = row.dataset.sym;
+  try { localStorage.setItem("bsh_pair", row.dataset.sym); } catch (err) {}
+  run();
+  runSummary();
+  window.scrollTo({ top: $("signal").getBoundingClientRect().top + window.scrollY - 120, behavior: "smooth" });
+});
+
+let latest = 0;
+async function run() {
+  const id = ++latest;
+  const symbol = $("pair").value, tf = Number($("tf").value), need = Number($("need").value);
+  try {
+    const c = await loadCandles(symbol, tf);
+    if (id !== latest) return;
+    if (c.length < 100) throw new Error("Not enough candles. Market may be closed.");
+    const d = prepare(c), last = c.length - 1;
+    const v = votes(d, last), p = score(v), sg = decide(p, need);
+
+    $("signal").className = "signal " + (sg === 1 ? "up" : sg === -1 ? "down" : "wait");
+    $("signal").textContent = sg === 1 ? "UP ▲" : sg === -1 ? "DOWN ▼" : "WAIT";
+    $("points").textContent = `Up ${p.up}, Down ${p.down}`;
+    $("price").textContent = c[last].c.toFixed(symbol === "USDJPY" ? 3 : 5);
+    $("updated").textContent = "Updated " + new Date().toLocaleTimeString() +
+      (isNaN(c[last].t) ? "" : ", candle " + new Date(c[last].t).toLocaleString());
+
+    const open = [...$("why").querySelectorAll("details")].map(e => e.open);
+    $("why").innerHTML = Object.entries(v).map(([name, [vote, text]], n) =>
+      `<details ${open[n] ? "open" : ""}><summary><b class="${vote > 0 ? "up" : vote < 0 ? "down" : "muted"}">${vote > 0 ? "▲" : vote < 0 ? "▼" : "–"}</b> ${name}: ${text}</summary><div class="muted">${INFO[name]}</div></details>`).join("");
+
+    const scored = [];
+    for (let i = 60; i < last; i++) scored.push([score(votes(d, i)), Math.sign(c[i + 1].c - c[i + 1].o), i]);
+    const split = 60 + Math.floor((last - 60) * 0.7);
+    const cell = rows => {
+      const n = rows.length;
+      if (!n) return "-";
+      const wins = rows.filter(r => r[0] === r[1]).length;
+      const z = 1.96, ph = wins / n, den = 1 + z * z / n;
+      const mid = (ph + z * z / (2 * n)) / den;
+      const half = z * Math.sqrt(ph * (1 - ph) / n + z * z / (4 * n * n)) / den;
+      return (ph * 100).toFixed(1) + "% (" + n + ")<br><span class='muted'>" +
+        Math.max(0, (mid - half) * 100).toFixed(0) + "-" + Math.min(100, (mid + half) * 100).toFixed(0) + "%</span>";
+    };
+    $("bt").innerHTML = "<tr><th>Points</th><th>Older</th><th>Newer</th></tr>" + [2, 3, 4, 5, 6].map(n => {
+      const rows = scored.map(([p, move, i]) => [decide(p, n), move, i]).filter(r => r[0] && r[1]);
+      return `<tr><td>${n}${n === need ? " ◀" : ""}</td><td>${cell(rows.filter(r => r[2] < split))}</td><td>${cell(rows.filter(r => r[2] >= split))}</td></tr>`;
+    }).join("");
+  } catch (e) {
+    if (id !== latest) return;
+    $("signal").className = "signal wait";
+    $("signal").textContent = "NO DATA";
+    $("updated").textContent = e.message;
+    $("points").textContent = $("price").textContent = "-";
+    $("why").innerHTML = $("bt").innerHTML = "";
+  }
+}
+
+["pair", "tf", "need"].forEach(key => {
+  try { const saved = localStorage.getItem("bsh_" + key); if (saved) $(key).value = saved; } catch (e) {}
+  $(key).addEventListener("change", () => {
+    try { localStorage.setItem("bsh_" + key, $(key).value); } catch (e) {}
+    run();
+    runSummary();
+  });
+});
+// ================= Tabs =================
+function showTab(name) {
+  $("viewSig").classList.toggle("hide", name !== "sig");
+  $("viewLog").classList.toggle("hide", name !== "log");
+  $("tabSig").classList.toggle("on", name === "sig");
+  $("tabLog").classList.toggle("on", name === "log");
+  if (name === "log") renderLog();
+}
+$("tabSig").onclick = () => showTab("sig");
+$("tabLog").onclick = () => showTab("log");
+
+// ================= Storage helpers =================
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+// UAE time hour as decimal (UTC+4)
+const uaeHour = ms => { const d = new Date(ms + 4 * 3600000); return d.getUTCHours() + d.getUTCMinutes() / 60; };
+const uaeText = ms => { const d = new Date(ms + 4 * 3600000); const p = n => String(n).padStart(2, "0"); return p(d.getUTCDate()) + "/" + p(d.getUTCMonth() + 1) + " " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes()); };
+const bucket = ms => { const h = uaeHour(ms); return h >= 14 && h < 16 ? "aft" : (h >= 21.5 || h < 2) ? "night" : "other"; };
+
+// ================= Auto record of app signals =================
+// pending: signals waiting for their candle to close. Key = pair|tf|candleStart
+let pending = load("bsh_pending", {});
+let autoLog = load("bsh_auto", []);   // {t, pair, tf, sg, ok}
+let myLog = load("bsh_my", []);       // {t, pair, ok}
+
+function recordSignal(sym, tf, sg, closedCandleTime) {
+  if (!sg || isNaN(closedCandleTime)) return;
+  const start = closedCandleTime + tf * 60000; // the candle the signal is for
+  const key = sym + "|" + tf + "|" + start;
+  if (pending[key] || autoLog.some(a => a.key === key)) return;
+  pending[key] = { sym, tf, sg, start };
+  save("bsh_pending", pending);
+}
+function settle(sym, tf, candles) {
+  // candles: closed candles with .t,.o,.c
+  let changed = false;
+  for (const key of Object.keys(pending)) {
+    const p = pending[key];
+    if (p.sym !== sym || p.tf !== tf) continue;
+    const k = candles.find(q => q.t === p.start);
+    if (!k) { if (Date.now() - p.start > 6 * 3600000) { delete pending[key]; changed = true; } continue; }
+    const mv = Math.sign(k.c - k.o);
+    if (mv !== 0) autoLog.push({ key, t: p.start, pair: sym, tf, sg: p.sg, ok: mv === p.sg });
+    delete pending[key]; changed = true;
+  }
+  if (changed) { autoLog = autoLog.slice(-500); save("bsh_pending", pending); save("bsh_auto", autoLog); }
+}
+
+// ================= Losing streak and news warnings =================
+function streak() {
+  const all = [...myLog.map(x => ({ t: x.t, ok: x.ok }))].sort((a, b) => a.t - b.t);
+  let n = 0;
+  for (let i = all.length - 1; i >= 0 && !all[i].ok; i--) n++;
+  return n;
+}
+function newsWarning() {
+  // US jobs report: first Friday of month 13:30 UTC; US CPI/Fed vary, so only the common fixed slot is flagged.
+  const now = new Date(), day = now.getUTCDay(), date = now.getUTCDate();
+  const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+  if (day === 5 && date <= 7 && mins >= 13 * 60 && mins <= 14 * 60 + 30) return "US jobs report time. Indicators are unreliable now. Do not trade.";
+  return "";
+}
+function renderAlerts() {
+  const st = streak(), nw = newsWarning();
+  let h = "";
+  if (st >= 3) h += `<div class="alert">STOP: ${st} losses in a row. Take a break. Do not chase losses.</div>`;
+  if (nw) h += `<div class="warn">${nw}</div>`;
+  $("alerts").innerHTML = h;
+  const hh = uaeHour(Date.now());
+  $("nightNote").textContent = (hh >= 21.5 || hh < 2) ? "Night hours now: your own results here were weak. Be careful." : "";
+}
+
+// ================= Record view =================
+const pct = a => a.length ? Math.round(a.filter(x => x.ok).length / a.length * 100) + "% (" + a.filter(x => x.ok).length + "/" + a.length + ")" : "-";
+function renderLog() {
+  $("autoAll").textContent = pct(autoLog);
+  $("autoAft").textContent = pct(autoLog.filter(a => bucket(a.t) === "aft"));
+  $("autoNight").textContent = pct(autoLog.filter(a => bucket(a.t) === "night"));
+  $("autoOther").textContent = pct(autoLog.filter(a => bucket(a.t) === "other"));
+  $("myStat").textContent = "My trades: " + pct(myLog) + ", losing streak: " + streak();
+  const rows = [
+    ...autoLog.slice(-15).map(a => ({ t: a.t, who: "App", pair: a.pair, sg: a.sg, ok: a.ok })),
+    ...myLog.slice(-15).map(a => ({ t: a.t, who: "Me", pair: a.pair, sg: 0, ok: a.ok }))
+  ].sort((a, b) => b.t - a.t).slice(0, 20);
+  $("logTable").innerHTML = "<tr><th class='l'>Time</th><th>Who</th><th>Pair</th><th>Dir</th><th>Result</th></tr>" +
+    rows.map(r => `<tr><td class='l'>${uaeText(r.t)}</td><td>${r.who}</td><td>${LABEL(r.pair)}</td><td>${r.sg === 1 ? "UP" : r.sg === -1 ? "DOWN" : "-"}</td><td class='${r.ok ? "up" : "down"}'><b>${r.ok ? "WIN" : "LOSS"}</b></td></tr>`).join("");
+  const bal = Number($("balance").value);
+  $("stake").textContent = bal > 0 ? "Suggested stake per trade (2%): " + (bal * 0.02).toFixed(2) : "";
+  renderAlerts();
+}
+
+$("myPair").innerHTML = PAIRS.map(p => `<option value="${p}">${LABEL(p)}</option>`).join("");
+function addMy(ok) {
+  myLog.push({ t: Date.now(), pair: $("myPair").value, ok });
+  myLog = myLog.slice(-500); save("bsh_my", myLog); renderLog();
+}
+$("btnWin").onclick = () => addMy(true);
+$("btnLoss").onclick = () => addMy(false);
+$("btnClear").onclick = () => { if (confirm("Delete the whole record?")) { myLog = []; autoLog = []; pending = {}; save("bsh_my", []); save("bsh_auto", []); save("bsh_pending", {}); renderLog(); } };
+$("btnCopy").onclick = async () => {
+  const txt = "BSH record (UAE time)\nApp signals: " + pct(autoLog) + "\nAfternoon: " + pct(autoLog.filter(a => bucket(a.t) === "aft")) +
+    "\nNight: " + pct(autoLog.filter(a => bucket(a.t) === "night")) + "\nMy trades: " + pct(myLog) + "\n\n" +
+    [...autoLog.map(a => uaeText(a.t) + " App " + a.pair + " " + (a.sg === 1 ? "UP" : "DOWN") + " " + (a.ok ? "WIN" : "LOSS")),
+     ...myLog.map(a => uaeText(a.t) + " Me " + a.pair + " " + (a.ok ? "WIN" : "LOSS"))].join("\n");
+  try { await navigator.clipboard.writeText(txt); $("copyMsg").textContent = "Copied."; } catch (e) { $("copyMsg").textContent = "Copy failed. Long-press and copy manually."; }
+};
+
+// ================= Settings: awake + sound =================
+let wakeLock = null;
+async function setAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+    else if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && $("optAwake").checked) setAwake(true); });
+$("optAwake").checked = load("bsh_awake", false);
+$("optSound").checked = load("bsh_sound", true);
+$("balance").value = load("bsh_bal", "");
+$("optAwake").onchange = () => { save("bsh_awake", $("optAwake").checked); setAwake($("optAwake").checked); };
+$("optSound").onchange = () => { save("bsh_sound", $("optSound").checked); if ($("optSound").checked) beep(1000, 2); };
+$("balance").oninput = () => { save("bsh_bal", $("balance").value); renderLog(); };
+if ($("optAwake").checked) setAwake(true);
+
+let audioCtx = null;
+function beep(freq, times) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    for (let n = 0; n < (times || 1); n++) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.connect(g); g.connect(audioCtx.destination);
+      o.frequency.value = freq || 880; g.gain.value = 0.5;
+      const t0 = audioCtx.currentTime + n * 0.35;
+      o.start(t0); o.stop(t0 + 0.25);
+    }
+  } catch (e) {}
+}
+// Beep once per candle for each strong signal: UP = high double beep, DOWN = low single long beep
+let beeped = {};
+let strongNow = false;
+function announce(rows, tfMs) {
+  const start = Math.floor(Date.now() / tfMs) * tfMs;
+  if (!$("optSound").checked) return;
+  const strong = rows.filter(r => !r.err && r.sg && r.wr.rate !== null && r.wr.rate >= 54.1 && r.wr.n >= 30);
+  strongNow = strong.length > 0;
+  for (const r of strong) {
+    const key = r.sym + "|" + start;
+    if (beeped[key]) continue;
+    beeped[key] = 1;
+    if (Date.now() - start < 20000) { // only right after the candle starts, never late
+      beep(r.sg === 1 ? 1000 : 400, r.sg === 1 ? 2 : 1);
+      $("count").textContent = "SIGNAL: " + LABEL(r.sym) + " " + (r.sg === 1 ? "UP" : "DOWN");
+    }
+  }
+  const old = Object.keys(beeped); if (old.length > 200) old.slice(0, 100).forEach(k => delete beeped[k]);
+}
+function maybeBeep() {}
+renderAlerts();
+
+run();
+runSummary();
+setInterval(() => {
+  const tf = Number($("tf").value) * 60000, now = Date.now();
+  const left = Math.ceil((tf - now % tf) / 1000);
+  if (tf / 1000 - left > 20) $("count").textContent = "Next candle starts in " + left + " s";
+  if (left >= tf / 1000 - 1) { run(); runSummary(); }
+}, 1000);
+</script>
+</body>
+</html>
